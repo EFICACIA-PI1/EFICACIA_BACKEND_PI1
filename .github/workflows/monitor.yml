@@ -1,0 +1,23 @@
+name: Monitoreo backend
+
+# Revisa cada 10 minutos el health check de producción (router), blue y green.
+# Si producción no responde, el job falla y GitHub notifica por correo.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    env:
+      BLUE_URL: ${{ vars.BLUE_URL }}
+      GREEN_URL: ${{ vars.GREEN_URL }}
+      ROUTER_URL: ${{ vars.ROUTER_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Health check de producción, blue y green
+        run: bash scripts/blue_green.sh status
