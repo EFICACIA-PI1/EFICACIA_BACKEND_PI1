@@ -1,10 +1,12 @@
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
+from django.db.utils import OperationalError
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from rest_framework.authtoken.models import Token
@@ -38,8 +40,66 @@ def task_payload(name="Nueva gestión", due_date=None, **extra):
     return payload
 
 
-def test_health_and_authentication(api_client):
-    assert api_client.get("/api/health/").status_code == 200
+@pytest.mark.django_db
+def test_health_returns_database_and_commit(api_client, monkeypatch):
+    monkeypatch.setenv("GIT_COMMIT", "deployed-sha")
+    monkeypatch.setenv("GITHUB_SHA", "lower-priority-sha")
+
+    response = api_client.get(
+        "/api/health/", HTTP_AUTHORIZATION="Token invalid"
+    )
+
+    assert response.status_code == 200
+    assert response.data == {
+        "status": "ok",
+        "database": "ok",
+        "commit": "deployed-sha",
+    }
+
+
+@pytest.mark.django_db
+def test_health_commit_falls_back_to_unknown(api_client, monkeypatch):
+    for variable in (
+        "GIT_COMMIT",
+        "COMMIT_SHA",
+        "GITHUB_SHA",
+        "RENDER_GIT_COMMIT",
+        "RAILWAY_GIT_COMMIT_SHA",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+
+    response = api_client.get("/api/health/")
+
+    assert response.status_code == 200
+    assert response.data["commit"] == "unknown"
+
+
+def test_health_reports_database_error_without_details(api_client, monkeypatch):
+    for variable in (
+        "GIT_COMMIT",
+        "COMMIT_SHA",
+        "GITHUB_SHA",
+        "RENDER_GIT_COMMIT",
+        "RAILWAY_GIT_COMMIT_SHA",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+
+    with patch(
+        "api.views.connection.cursor",
+        side_effect=OperationalError("internal connection details"),
+    ):
+        response = api_client.get("/api/health/")
+
+    assert response.status_code == 503
+    assert response.data == {
+        "status": "error",
+        "database": "error",
+        "commit": "unknown",
+    }
+    assert "internal connection details" not in str(response.data)
+
+
+def test_events_require_authentication(api_client):
     assert api_client.get("/api/events/").status_code == 401
 
 
