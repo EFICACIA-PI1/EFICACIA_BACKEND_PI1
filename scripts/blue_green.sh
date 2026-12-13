@@ -19,11 +19,18 @@ SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 log()  { echo "[$(date -u +%H:%M:%S)] $*"; }
 fail() { echo "::error::$*"; exit 1; }
 
-render() { # render <METHOD> <path> [json]
-  curl -fsS -X "$1" "$API$2" \
+render() { # render <METHOD> <path> [json]  -> imprime el cuerpo; si Render responde error, lo muestra
+  local out code
+  out=$(curl -sS -X "$1" "$API$2" -w $'\n%{http_code}' \
     -H "Authorization: Bearer $RENDER_API_KEY" \
     -H "Accept: application/json" -H "Content-Type: application/json" \
-    ${3:+--data "$3"}
+    ${3:+--data "$3"}) || { echo "::error::No se pudo conectar con la API de Render ($1 $2)" >&2; return 1; }
+  code="${out##*$'\n'}"; out="${out%$'\n'*}"
+  if [ "$code" -ge 400 ]; then
+    echo "::error::Render API respondió HTTP $code en $1 $2: $out" >&2
+    return 1
+  fi
+  printf '%s' "$out"
 }
 
 service_id() { case "$1" in
@@ -51,7 +58,12 @@ deploy_service() { # deploy_service <servicio> [sha]
   local sid body deploy_id status
   sid=$(service_id "$1")
   body='{}'; [ -n "${2:-}" ] && body="{\"commitId\":\"$2\"}"
-  deploy_id=$(render POST "/services/$sid/deploys" "$body" | jq -r '.id')
+  if ! deploy_id=$(render POST "/services/$sid/deploys" "$body" | jq -er '.id'); then
+    [ "$body" = '{}' ] && fail "Render no aceptó el deploy en '$1' (ver el error de arriba)"
+    log "Render no aceptó el commit específico; se despliega el último commit de la rama del servicio"
+    deploy_id=$(render POST "/services/$sid/deploys" '{}' | jq -er '.id') \
+      || fail "Render no aceptó el deploy en '$1' (ver el error de arriba)"
+  fi
   log "Deploy $deploy_id lanzado en '$1' ${2:+(commit ${2:0:7})}"
   for _ in $(seq 1 60); do # hasta 20 min
     status=$(render GET "/services/$sid/deploys/$deploy_id" | jq -r '.status')
