@@ -1,10 +1,10 @@
 name: Monitoreo backend
 
-# Revisa cada 10 minutos el health check de producción (router), blue y green.
+# Revisa cada hora el health check de producción (router), blue y green.
 # Si producción no responde, el job falla y GitHub notifica por correo.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/17 * * * *"
   workflow_dispatch:
 
 permissions:
