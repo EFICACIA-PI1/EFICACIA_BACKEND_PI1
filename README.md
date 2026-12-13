@@ -48,11 +48,14 @@ Se genera automáticamente (drf-spectacular) a partir de los serializers y vista
 
 ## Pruebas
 
+Desde el directorio `backend/`:
+
 ```bash
-python manage.py test api --keepdb
+cd backend
+python -m pytest
 ```
 
-Se usa `--keepdb`: al probar contra una base remota vía el *connection pooler* de Supabase, Django a veces no logra borrar la base de datos de prueba al final (el pooler mantiene una conexión colgada). Con `--keepdb` reutiliza la misma base de prueba entre corridas y evita ese problema.
+El comando oficial es `python -m pytest`. La suite usa `pytest-django` con `config.test_settings`, que apunta a una base de datos SQLite, y exige una cobertura mínima del 60 % (`--cov-fail-under=60` en `pytest.ini`). El reporte se genera en `coverage.xml` y lo consume el escaneo de SonarCloud en CI (workflow `sonarcloud.yml`).
 
 ## Autenticación y cuentas
 
