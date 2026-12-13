@@ -1,0 +1,42 @@
+name: Rollback backend (Blue-Green)
+
+# Rollback manual: devuelve el tráfico al otro color, que sigue corriendo la versión anterior.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Color al que se devuelve el tráfico (auto = el que no está activo)"
+        type: choice
+        options: [auto, blue, green]
+        default: auto
+
+concurrency:
+  group: backend-blue-green
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_SERVICE_ID_BLUE: ${{ secrets.RENDER_SERVICE_ID_BLUE }}
+      RENDER_SERVICE_ID_GREEN: ${{ secrets.RENDER_SERVICE_ID_GREEN }}
+      RENDER_SERVICE_ID_ROUTER: ${{ secrets.RENDER_SERVICE_ID_ROUTER }}
+      BLUE_URL: ${{ vars.BLUE_URL }}
+      GREEN_URL: ${{ vars.GREEN_URL }}
+      ROUTER_URL: ${{ vars.ROUTER_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pasar el tráfico al color anterior
+        run: |
+          TARGET="${{ github.event.inputs.target }}"
+          if [ "$TARGET" = "auto" ]; then
+            ACTIVE=$(bash scripts/blue_green.sh active)
+            TARGET=$([ "$ACTIVE" = "blue" ] && echo green || echo blue)
+          fi
+          bash scripts/blue_green.sh switch "$TARGET"

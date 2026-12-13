@@ -1,0 +1,47 @@
+name: CD - Blue-Green backend (Render)
+
+# Corre solo cuando el CI (pruebas + SonarCloud) termina en verde sobre main.
+on:
+  workflow_run:
+    workflows: ["SonarCloud analysis"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit a desplegar (vacío = último de main)"
+        required: false
+
+# Nunca dos despliegues o rollbacks a la vez.
+concurrency:
+  group: backend-blue-green
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_SERVICE_ID_BLUE: ${{ secrets.RENDER_SERVICE_ID_BLUE }}
+      RENDER_SERVICE_ID_GREEN: ${{ secrets.RENDER_SERVICE_ID_GREEN }}
+      RENDER_SERVICE_ID_ROUTER: ${{ secrets.RENDER_SERVICE_ID_ROUTER }}
+      BLUE_URL: ${{ vars.BLUE_URL }}
+      GREEN_URL: ${{ vars.GREEN_URL }}
+      ROUTER_URL: ${{ vars.ROUTER_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Elegir commit
+        id: sha
+        run: |
+          SHA="${{ github.event.inputs.sha }}"
+          [ -z "$SHA" ] && SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
+          echo "value=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Desplegar en el color inactivo, verificar y pasar el tráfico
+        run: bash scripts/blue_green.sh deploy "${{ steps.sha.outputs.value }}"
