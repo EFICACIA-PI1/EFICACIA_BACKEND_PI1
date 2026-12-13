@@ -4,7 +4,7 @@ name: Monitoreo backend
 # Si producción no responde, el job falla y GitHub notifica por correo.
 on:
   schedule:
-    - cron: "*/17 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
