@@ -1,3 +1,4 @@
+import os
 from datetime import timedelta
 from decimal import Decimal
 
@@ -5,7 +6,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
-from django.db import transaction
+from django.db import DatabaseError, connection, transaction
 from django.db.models import Count, Q, Sum
 from django.http import Http404
 from django.utils import timezone
@@ -21,7 +22,11 @@ from drf_spectacular.utils import (
 from rest_framework import generics, status
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import api_view
+from rest_framework.decorators import (
+    api_view,
+    authentication_classes,
+    permission_classes,
+)
 from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -222,11 +227,37 @@ def daily_limit_reduction_payload(user, new_limit):
 
 @extend_schema(
     summary="Ping de salud",
-    responses={200: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
+    responses={200: OpenApiTypes.OBJECT, 503: OpenApiTypes.OBJECT},
 )
 @api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
 def health(request):
-    return Response({"status": "ok"})
+    commit = next(
+        (
+            os.environ[name]
+            for name in (
+                "GIT_COMMIT",
+                "COMMIT_SHA",
+                "GITHUB_SHA",
+                "RENDER_GIT_COMMIT",
+                "RAILWAY_GIT_COMMIT_SHA",
+            )
+            if os.environ.get(name)
+        ),
+        "unknown",
+    )
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1;")
+    except DatabaseError:
+        return Response(
+            {"status": "error", "database": "error", "commit": commit},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    return Response({"status": "ok", "database": "ok", "commit": commit})
 
 
 class FriendlyNotFoundMixin:

@@ -1,0 +1,25 @@
+# Router del despliegue Blue-Green del backend (KAN-8).
+# Tiene una URL fija y reenvía todo el tráfico al color activo.
+# Cambiar de color = actualizar ACTIVE_COLOR y ACTIVE_BACKEND en Render y
+# redesplegar este servicio (lo hace scripts/blue_green.sh).
+{
+	admin off
+	auto_https off
+}
+
+:{$PORT:10000} {
+	header X-Active-Color "{$ACTIVE_COLOR:none}"
+
+	# Estado del router: qué color recibe el tráfico.
+	handle /router/status {
+		header Content-Type application/json
+		respond `{"router":"ok","active_color":"{$ACTIVE_COLOR:none}","active_backend":"{$ACTIVE_BACKEND:none}"}` 200
+	}
+
+	# Todo lo demás va al backend activo (blue o green).
+	handle {
+		reverse_proxy {$ACTIVE_BACKEND} {
+			header_up Host {upstream_hostport}
+		}
+	}
+}
